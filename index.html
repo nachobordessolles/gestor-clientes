@@ -214,9 +214,16 @@
 
   <!-- BUSCAR -->
   <div id="screen-buscar" class="screen">
-    <div class="search-wrap">
-      <input class="search-input" id="search-input" type="text" placeholder="🔍 Buscar cliente..." oninput="onSearch(this.value)" autocomplete="off">
-      <div class="search-dropdown" id="search-dropdown"></div>
+    <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
+      <select id="search-tipo" onchange="onSearchTipoChange()" style="width:140px;flex-shrink:0;padding:11px 10px;border-radius:10px;border:1px solid var(--border2);background:var(--bg2);color:var(--text);font-size:13px">
+        <option value="cliente">👤 Cliente</option>
+        <option value="producto">📦 Producto</option>
+        <option value="categoria">🏷️ Categoría</option>
+      </select>
+      <div class="search-wrap" style="flex:1;margin-bottom:0">
+        <input class="search-input" id="search-input" type="text" placeholder="🔍 Buscar cliente..." oninput="onSearch(this.value)" autocomplete="off">
+        <div class="search-dropdown" id="search-dropdown"></div>
+      </div>
     </div>
     <div id="ficha-contenido"></div>
   </div>
@@ -606,17 +613,59 @@ function renderTablaClientes() {
 }
 
 // ── Buscar / Ficha ────────────────────────────────────────────────────
+function onSearchTipoChange(){
+  const tipo=document.getElementById('search-tipo').value;
+  const input=document.getElementById('search-input');
+  const placeholders={cliente:'🔍 Buscar cliente...',producto:'🔍 Buscar producto...',categoria:'🔍 Buscar categoría...'};
+  input.placeholder=placeholders[tipo]||'🔍 Buscar...';
+  input.value='';
+  document.getElementById('search-dropdown').style.display='none';
+  document.getElementById('ficha-contenido').innerHTML='';
+}
+
 function onSearch(q){
   const dd=document.getElementById('search-dropdown');
   if(!q||q.length<2){dd.style.display='none';return;}
-  const matches=DATA.clientes.filter(c=>c.nombre.toUpperCase().includes(q.toUpperCase())).slice(0,8);
-  if(!matches.length){dd.style.display='none';return;}
-  dd.innerHTML=matches.map(c=>
-    `<div class="search-opt" onclick="seleccionarCliente('${c.nombre.replace(/'/g,"\\'")}')">
-      <span>${c.estado?c.estado.split(' ')[0]:''} ${c.nombre}</span>
-      <span style="color:var(--text3);font-size:11px">${c.totalProductos} productos</span>
-    </div>`).join('');
-  dd.style.display='block';
+  const tipo=document.getElementById('search-tipo').value;
+
+  if(tipo==='cliente'){
+    const matches=DATA.clientes.filter(c=>c.nombre.toUpperCase().includes(q.toUpperCase())).slice(0,8);
+    if(!matches.length){dd.style.display='none';return;}
+    dd.innerHTML=matches.map(c=>
+      `<div class="search-opt" onclick="seleccionarResultado('cliente','${c.nombre.replace(/'/g,"\\'")}')">
+        <span>${c.estado?c.estado.split(' ')[0]:''} ${c.nombre}</span>
+        <span style="color:var(--text3);font-size:11px">${c.totalProductos} productos</span>
+      </div>`).join('');
+    dd.style.display='block';
+  } else if(tipo==='producto'){
+    const prods=[...new Set(DATA.ventas.map(v=>v.producto))].filter(p=>p&&p.toUpperCase().includes(q.toUpperCase())).slice(0,8);
+    if(!prods.length){dd.style.display='none';return;}
+    dd.innerHTML=prods.map(p=>{
+      const cnt=DATA.ventas.filter(v=>v.producto===p).length;
+      return `<div class="search-opt" onclick="seleccionarResultado('producto','${p.replace(/'/g,"\\'")}')">
+        <span>📦 ${p}</span>
+        <span style="color:var(--text3);font-size:11px">${cnt} ventas</span>
+      </div>`;}).join('');
+    dd.style.display='block';
+  } else if(tipo==='categoria'){
+    const cats=[...new Set(DATA.ventas.map(v=>v.categoria))].filter(c=>c&&c.toUpperCase().includes(q.toUpperCase())).slice(0,8);
+    if(!cats.length){dd.style.display='none';return;}
+    dd.innerHTML=cats.map(cat=>{
+      const cnt=DATA.ventas.filter(v=>v.categoria===cat).length;
+      return `<div class="search-opt" onclick="seleccionarResultado('categoria','${cat.replace(/'/g,"\\'")}')">
+        <span>🏷️ ${cat}</span>
+        <span style="color:var(--text3);font-size:11px">${cnt} ventas</span>
+      </div>`;}).join('');
+    dd.style.display='block';
+  }
+}
+
+function seleccionarResultado(tipo, valor){
+  document.getElementById('search-input').value=valor;
+  document.getElementById('search-dropdown').style.display='none';
+  if(tipo==='cliente') renderFicha(valor);
+  else if(tipo==='producto') renderFichaProducto(valor);
+  else if(tipo==='categoria') renderFichaCategoria(valor);
 }
 
 function seleccionarCliente(nombre){
@@ -630,8 +679,103 @@ function irABuscar(nombre){
   document.querySelectorAll('.nav-btn')[2].classList.add('active');
   document.querySelectorAll('.screen').forEach(s=>s.style.display='none');
   document.getElementById('screen-buscar').style.display='block';
+  document.getElementById('search-tipo').value='cliente';
+  document.getElementById('search-input').placeholder='🔍 Buscar cliente...';
   document.getElementById('search-input').value=nombre;
   renderFicha(nombre);
+}
+
+function renderFichaProducto(producto){
+  const ventas=DATA.ventas.filter(v=>v.producto===producto).sort((a,b)=>b.periodo-a.periodo);
+  if(!ventas.length){document.getElementById('ficha-contenido').innerHTML='<div class="card" style="color:var(--text3)">Sin resultados</div>';return;}
+  const clientes=[...new Set(ventas.map(v=>v.cliente))];
+  const ultimaVenta=ventas[0];
+  const categorias=[...new Set(ventas.map(v=>v.categoria))];
+  const porCliente={};ventas.forEach(v=>{porCliente[v.cliente]=(porCliente[v.cliente]||0)+1;});
+  const topClientes=Object.entries(porCliente).sort((a,b)=>b[1]-a[1]);
+
+  document.getElementById('ficha-contenido').innerHTML=`
+    <div class="card">
+      <div class="ficha-header">
+        <div class="ficha-avatar">📦</div>
+        <div style="flex:1">
+          <div class="ficha-nombre">${producto}</div>
+          <div class="ficha-estado" style="color:var(--text3);font-size:12px">${categorias.join(', ')}</div>
+        </div>
+      </div>
+      <div class="grid-3" style="margin-bottom:12px">
+        <div class="stat-mini"><div class="stat-mini-num">${ventas.length}</div><div class="stat-mini-label">Ventas totales</div></div>
+        <div class="stat-mini"><div class="stat-mini-num">${clientes.length}</div><div class="stat-mini-label">Clientes únicos</div></div>
+        <div class="stat-mini"><div class="stat-mini-num">${fmtPeriodo(ultimaVenta.periodo)}</div><div class="stat-mini-label">Última venta</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">👥 Clientes que compraron</div>
+      <table><thead><tr><th>Cliente</th><th>Veces</th><th>Estado</th></tr></thead>
+      <tbody>${topClientes.map(([nombre,n])=>{
+        const cl=DATA.clientes.find(x=>x.nombre===nombre);
+        return `<tr onclick="irABuscar('${nombre.replace(/'/g,"\\'")}')">
+          <td class="strong" style="color:var(--blue);cursor:pointer">${nombre}</td>
+          <td>${n}</td>
+          <td><span class="badge badge-${esBadge(cl?cl.estado:'')}">${cl?cl.estado:'—'}</span></td>
+        </tr>`;}).join('')}
+      </tbody></table>
+    </div>
+    <div class="card">
+      <div class="card-title">📅 Historial por período</div>
+      ${Object.entries(ventas.reduce((acc,v)=>{if(!acc[v.periodo])acc[v.periodo]=[];acc[v.periodo].push(v);return acc;},{}))
+        .sort((a,b)=>b[0]-a[0]).map(([per,vs])=>`
+        <div class="periodo-header">${fmtPeriodo(Number(per))}</div>
+        ${vs.map(v=>`<div class="prod-item"><span>${v.cliente}</span><span class="prod-cat">${v.categoria||'—'}</span></div>`).join('')}
+      `).join('')}
+    </div>`;
+}
+
+function renderFichaCategoria(categoria){
+  const ventas=DATA.ventas.filter(v=>v.categoria===categoria).sort((a,b)=>b.periodo-a.periodo);
+  if(!ventas.length){document.getElementById('ficha-contenido').innerHTML='<div class="card" style="color:var(--text3)">Sin resultados</div>';return;}
+  const clientes=[...new Set(ventas.map(v=>v.cliente))];
+  const productos=[...new Set(ventas.map(v=>v.producto))];
+  const porProducto={};ventas.forEach(v=>{porProducto[v.producto]=(porProducto[v.producto]||0)+1;});
+  const topProductos=Object.entries(porProducto).sort((a,b)=>b[1]-a[1]);
+  const porCliente={};ventas.forEach(v=>{porCliente[v.cliente]=(porCliente[v.cliente]||0)+1;});
+  const topClientes=Object.entries(porCliente).sort((a,b)=>b[1]-a[1]).slice(0,10);
+
+  document.getElementById('ficha-contenido').innerHTML=`
+    <div class="card">
+      <div class="ficha-header">
+        <div class="ficha-avatar">🏷️</div>
+        <div style="flex:1">
+          <div class="ficha-nombre">${categoria}</div>
+          <div class="ficha-estado" style="color:var(--text3);font-size:12px">${productos.length} productos distintos</div>
+        </div>
+      </div>
+      <div class="grid-3" style="margin-bottom:12px">
+        <div class="stat-mini"><div class="stat-mini-num">${ventas.length}</div><div class="stat-mini-label">Ventas totales</div></div>
+        <div class="stat-mini"><div class="stat-mini-num">${clientes.length}</div><div class="stat-mini-label">Clientes únicos</div></div>
+        <div class="stat-mini"><div class="stat-mini-num">${productos.length}</div><div class="stat-mini-label">Productos</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">📦 Productos más vendidos</div>
+      ${topProductos.map(([prod,n],i)=>`<div class="bar-row">
+        <div class="bar-label">${prod}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.round(n/topProductos[0][1]*100)}%;background:#a78bfa"></div></div>
+        <div class="bar-val">${n}</div>
+      </div>`).join('')}
+    </div>
+    <div class="card">
+      <div class="card-title">👥 Top clientes</div>
+      <table><thead><tr><th>Cliente</th><th>Compras</th><th>Estado</th></tr></thead>
+      <tbody>${topClientes.map(([nombre,n])=>{
+        const cl=DATA.clientes.find(x=>x.nombre===nombre);
+        return `<tr onclick="irABuscar('${nombre.replace(/'/g,"\\'")}')">
+          <td class="strong" style="color:var(--blue);cursor:pointer">${nombre}</td>
+          <td>${n}</td>
+          <td><span class="badge badge-${esBadge(cl?cl.estado:'')}">${cl?cl.estado:'—'}</span></td>
+        </tr>`;}).join('')}
+      </tbody></table>
+    </div>`;
 }
 
 function renderFicha(nombre){
