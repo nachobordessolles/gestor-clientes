@@ -156,6 +156,7 @@
   <button class="nav-btn" onclick="setScreen('historial-anual',this)">📅 Historial anual</button>
   <button class="nav-btn" onclick="setScreen('comparar',this)">⚖️ Comparar</button>
   <button class="nav-btn" onclick="setScreen('alertas',this)">🔔 Alertas</button>
+  <button class="nav-btn" onclick="setScreen('campanas',this)">📋 Campañas</button>
 </div>
 
 <div class="content">
@@ -360,6 +361,21 @@
   <!-- ALERTAS -->
   <div id="screen-alertas" class="screen">
     <div id="alertas-contenido"></div>
+  </div>
+
+  <!-- CAMPAÑAS -->
+  <div id="screen-campanas" class="screen">
+    <div class="card" style="margin-bottom:16px">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <div style="flex:1">
+          <div class="card-title" style="margin-bottom:4px">Clientas por campaña</div>
+          <div style="font-size:12px;color:var(--text3)">Seleccioná una campaña para ver quiénes compraron y copiar la lista</div>
+        </div>
+        <select id="camp-año-sel" onchange="renderCampanas()" style="padding:8px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-size:13px"></select>
+        <select id="camp-num-sel" onchange="renderCampanas()" style="padding:8px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-size:13px"></select>
+      </div>
+    </div>
+    <div id="campanas-contenido"></div>
   </div>
 
 </div>
@@ -1454,6 +1470,110 @@ function accionAlerta(tipo){
   mostrarResultadoBusqueda(resultado,titulo);
 }
 
+// ── Campañas ──────────────────────────────────────────────────────────
+function initCampanas(){
+  const años=[...new Set(DATA.ventas.map(v=>v.año))].sort((a,b)=>b-a);
+  const selAño=document.getElementById('camp-año-sel');
+  selAño.innerHTML=años.map(a=>`<option value="${a}">${a}</option>`).join('');
+  poblarCampañasNum();
+  renderCampanas();
+}
+
+function poblarCampañasNum(){
+  const año=parseInt(document.getElementById('camp-año-sel').value);
+  const nums=[...new Set(DATA.ventas.filter(v=>v.año===año).map(v=>v.campaña))].sort((a,b)=>b-a);
+  const selNum=document.getElementById('camp-num-sel');
+  selNum.innerHTML=nums.map(n=>`<option value="${n}">Campaña ${n}</option>`).join('');
+}
+
+function renderCampanas(){
+  const año=parseInt(document.getElementById('camp-año-sel').value);
+  const camp=parseInt(document.getElementById('camp-num-sel').value);
+  const ventas=DATA.ventas.filter(v=>v.año===año&&v.campaña===camp);
+
+  if(!ventas.length){
+    document.getElementById('campanas-contenido').innerHTML=
+      '<div class="card" style="color:var(--text3);text-align:center;padding:40px">Sin ventas registradas para esta campaña</div>';
+    return;
+  }
+
+  // Agrupar por cliente
+  const porCliente={};
+  ventas.forEach(v=>{
+    if(!porCliente[v.cliente]) porCliente[v.cliente]=[];
+    porCliente[v.cliente].push(v.producto);
+  });
+
+  const filas=Object.entries(porCliente).sort((a,b)=>a[0].localeCompare(b[0]));
+  const total=filas.length;
+
+  // Texto para copiar (lista simple de nombres)
+  const textoCopiar=filas.map(([nombre])=>nombre).join('\n');
+
+  document.getElementById('campanas-contenido').innerHTML=`
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+        <div>
+          <span style="font-size:18px;font-weight:700;color:var(--green)">${total}</span>
+          <span style="font-size:13px;color:var(--text3);margin-left:6px">clientas compraron en Campaña ${camp} · ${año}</span>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-green" onclick="copiarListaCampana()" style="font-size:12px">📋 Copiar nombres</button>
+          <button class="btn btn-gray" onclick="exportarCampana(${año},${camp})" style="font-size:12px">⬇ CSV</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Cliente</th><th>Productos comprados</th><th>Estado actual</th></tr></thead>
+        <tbody id="camp-tbody">
+          ${filas.map(([nombre,prods])=>{
+            const cl=DATA.clientes.find(x=>x.nombre===nombre);
+            const prodsUniq=[...new Set(prods)];
+            return `<tr onclick="irABuscar('${nombre.replace(/'/g,"\\'")}')">
+              <td class="strong" style="color:var(--blue);cursor:pointer">${nombre}</td>
+              <td style="color:var(--text2);font-size:12px">${prodsUniq.join(', ')}</td>
+              <td><span class="badge badge-${esBadge(cl?cl.estado:'')}">${cl?cl.estado:'—'}</span></td>
+            </tr>`;}).join('')}
+        </tbody>
+      </table>
+    </div>`;
+
+  // Guardamos el texto para el botón copiar
+  window._campTextoCopiar=textoCopiar;
+}
+
+function copiarListaCampana(){
+  if(!window._campTextoCopiar) return;
+  navigator.clipboard.writeText(window._campTextoCopiar).then(()=>{
+    const btn=event.target;
+    btn.textContent='✓ Copiado';
+    btn.style.background='#052e16';
+    setTimeout(()=>{btn.textContent='📋 Copiar nombres';btn.style.background='';},2000);
+  }).catch(()=>{
+    // fallback
+    const ta=document.createElement('textarea');
+    ta.value=window._campTextoCopiar;
+    document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);
+    const btn=event.target;btn.textContent='✓ Copiado';setTimeout(()=>{btn.textContent='📋 Copiar nombres';},2000);
+  });
+}
+
+function exportarCampana(año,camp){
+  const ventas=DATA.ventas.filter(v=>v.año===año&&v.campaña===camp);
+  const porCliente={};
+  ventas.forEach(v=>{if(!porCliente[v.cliente])porCliente[v.cliente]=[];porCliente[v.cliente].push(v.producto);});
+  const filas=Object.entries(porCliente).sort((a,b)=>a[0].localeCompare(b[0]));
+  const cl=nombre=>DATA.clientes.find(x=>x.nombre===nombre);
+  let csv='Cliente,Productos,Estado\n';
+  filas.forEach(([nombre,prods])=>{
+    const c=cl(nombre);
+    csv+=`"${nombre}","${[...new Set(prods)].join('; ')}","${c?c.estado:'—'}"\n`;
+  });
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,﻿'+encodeURIComponent(csv);
+  a.download=`campaña-${año}-${camp}.csv`;
+  a.click();
+}
+
 // ── Nav ───────────────────────────────────────────────────────────────
 function setScreen(name,btn){
   document.querySelectorAll('.screen').forEach(s=>s.style.display='none');
@@ -1462,6 +1582,7 @@ function setScreen(name,btn){
   btn.classList.add('active');
   if(name==='historial-anual') renderHistorialAnual();
   if(name==='alertas') renderAlertas();
+  if(name==='campanas') initCampanas();
 }
 
 // ── Init ──────────────────────────────────────────────────────────────
