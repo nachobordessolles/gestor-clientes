@@ -1472,7 +1472,7 @@ function accionAlerta(tipo){
 
 // ── Campañas ──────────────────────────────────────────────────────────
 function initCampanas(){
-  const años=[...new Set(DATA.ventas.map(v=>v.año))].sort((a,b)=>b-a);
+  const años=[...new Set(DATA.ventas.map(v=>v.año))].filter(a=>a&&!isNaN(a)).sort((a,b)=>b-a);
   const selAño=document.getElementById('camp-año-sel');
   selAño.innerHTML=años.map(a=>`<option value="${a}">${a}</option>`).join('');
   poblarCampañasNum();
@@ -1480,16 +1480,16 @@ function initCampanas(){
 }
 
 function poblarCampañasNum(){
-  const año=parseInt(document.getElementById('camp-año-sel').value);
-  const nums=[...new Set(DATA.ventas.filter(v=>v.año===año).map(v=>v.campaña))].sort((a,b)=>b-a);
+  const año=Number(document.getElementById('camp-año-sel').value);
+  const nums=[...new Set(DATA.ventas.filter(v=>Number(v.año)===año).map(v=>Number(v.campaña)))].filter(n=>!isNaN(n)).sort((a,b)=>b-a);
   const selNum=document.getElementById('camp-num-sel');
   selNum.innerHTML=nums.map(n=>`<option value="${n}">Campaña ${n}</option>`).join('');
 }
 
 function renderCampanas(){
-  const año=parseInt(document.getElementById('camp-año-sel').value);
-  const camp=parseInt(document.getElementById('camp-num-sel').value);
-  const ventas=DATA.ventas.filter(v=>v.año===año&&v.campaña===camp);
+  const año=Number(document.getElementById('camp-año-sel').value);
+  const camp=Number(document.getElementById('camp-num-sel').value);
+  const ventas=DATA.ventas.filter(v=>Number(v.año)===año&&Number(v.campaña)===camp);
 
   if(!ventas.length){
     document.getElementById('campanas-contenido').innerHTML=
@@ -1558,7 +1558,7 @@ function copiarListaCampana(){
 }
 
 function exportarCampana(año,camp){
-  const ventas=DATA.ventas.filter(v=>v.año===año&&v.campaña===camp);
+  const ventas=DATA.ventas.filter(v=>Number(v.año)===Number(año)&&Number(v.campaña)===Number(camp));
   const porCliente={};
   ventas.forEach(v=>{if(!porCliente[v.cliente])porCliente[v.cliente]=[];porCliente[v.cliente].push(v.producto);});
   const filas=Object.entries(porCliente).sort((a,b)=>a[0].localeCompare(b[0]));
