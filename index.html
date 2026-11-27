@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CRM Dashboard</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1a1d27">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CRM">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
   <style>
     :root {
@@ -416,59 +422,109 @@ let notaClienteActual = null;
 let filtroClientesActual = 'todos';
 
 // ── Cargar datos ──────────────────────────────────────────────────────
+function parsearRaw(raw) {
+  DATA.ventas = raw.ventas.slice(1).filter(r => r[0]).map(r => ({
+    cliente: String(r[0]).trim(), producto: String(r[1]).trim(), categoria: String(r[2]).trim(),
+    año: parseInt(r[3]), campaña: parseInt(r[4]), periodo: parseInt(r[5])
+  }));
+  DATA.clientes = raw.clientes.slice(1).filter(r => r[0]).map(r => {
+    const estadoRaw = String(r[5]||'').trim().replace(/\s+/g,' ');
+    let estado = '';
+    if (estadoRaw.includes('Activo') && !estadoRaw.includes('Inactivo')) estado = '🟢 Activo';
+    else if (estadoRaw.includes('Contactar')) estado = '🟡 Contactar';
+    else if (estadoRaw.includes('Inactivo')) estado = '🔴 Inactivo';
+    else estado = estadoRaw;
+    let campañasSin = parseInt(r[4]);
+    if (campañasSin > 1000) {
+      if (estado.includes('Activo')) campañasSin = 1;
+      else if (estado.includes('Contactar')) campañasSin = 4;
+      else campañasSin = 10;
+    }
+    return {
+      nombre: String(r[0]).trim(),
+      primerPeriodo: parseInt(r[1]),
+      ultimoPeriodo: parseInt(r[2]),
+      totalProductos: parseInt(r[3]),
+      campañasSin,
+      estado
+    };
+  });
+  DATA.config = { añoActual: parseInt(raw.config[1][0]), campañaActual: parseInt(raw.config[1][1]) };
+}
+
+function renderTodo() {
+  actualizarBadge();
+  poblarDataLists();
+  renderDashboard();
+  renderTablaClientes();
+  renderRiesgo();
+  renderSeguimiento();
+  renderHeatMap();
+  renderRetencion();
+  document.getElementById('loading').style.display = 'none';
+  document.getElementById('screen-dashboard').style.display = 'block';
+}
+
 async function cargarDatos() {
   document.getElementById('loading').style.display = 'flex';
   document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+
+  // Intentar cargar desde la red
+  let raw = null;
+  let errorRed = null;
   try {
     const r = await fetch(APPS_SCRIPT_URL);
-    const raw = await r.json();
-
-    DATA.ventas = raw.ventas.slice(1).filter(r => r[0]).map(r => ({
-      cliente: String(r[0]).trim(), producto: String(r[1]).trim(), categoria: String(r[2]).trim(),
-      año: parseInt(r[3]), campaña: parseInt(r[4]), periodo: parseInt(r[5])
-    }));
-
-    DATA.clientes = raw.clientes.slice(1).filter(r => r[0]).map(r => {
-      const estadoRaw = String(r[5]||'').trim().replace(/\s+/g,' ');
-      let estado = '';
-      if (estadoRaw.includes('Activo') && !estadoRaw.includes('Inactivo')) estado = '🟢 Activo';
-      else if (estadoRaw.includes('Contactar')) estado = '🟡 Contactar';
-      else if (estadoRaw.includes('Inactivo')) estado = '🔴 Inactivo';
-      else estado = estadoRaw;
-
-      // campañasSin puede venir como fecha Excel — lo resolvemos desde el estado
-      let campañasSin = parseInt(r[4]);
-      if (campañasSin > 1000) {
-        // Es una fecha Excel mal interpretada — derivamos desde el estado
-        if (estado.includes('Activo')) campañasSin = 1;
-        else if (estado.includes('Contactar')) campañasSin = 4;
-        else campañasSin = 10;
-      }
-
-      return {
-        nombre: String(r[0]).trim(),
-        primerPeriodo: parseInt(r[1]),
-        ultimoPeriodo: parseInt(r[2]),
-        totalProductos: parseInt(r[3]),
-        campañasSin,
-        estado
-      };
-    });
-
-    DATA.config = { añoActual: parseInt(raw.config[1][0]), campañaActual: parseInt(raw.config[1][1]) };
-    actualizarBadge();
-    poblarDataLists();
-    renderDashboard();
-    renderTablaClientes();
-    renderRiesgo();
-    renderSeguimiento();
-    renderHeatMap();
-    renderRetencion();
-    document.getElementById('loading').style.display = 'none';
-    document.getElementById('screen-dashboard').style.display = 'block';
-    showToast('✓ Datos actualizados');
+    const json = await r.json();
+    if (json.offline) throw new Error('offline');
+    raw = json;
   } catch(err) {
-    document.getElementById('loading').innerHTML = `<div style="color:var(--red);text-align:center">Error al cargar<br><small>${err.message}</small><br><br><button class="btn btn-green" onclick="cargarDatos()">Reintentar</button></div>`;
+    errorRed = err.message;
+  }
+
+  if (raw) {
+    // Tenemos datos frescos — guardar en localStorage con timestamp
+    try {
+      localStorage.setItem('crm_raw', JSON.stringify(raw));
+      localStorage.setItem('crm_ts', Date.now().toString());
+    } catch(e) {}
+    parsearRaw(raw);
+    renderTodo();
+    showToast('✓ Datos actualizados');
+  } else {
+    // Sin red — intentar usar caché local
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem('crm_raw')); } catch(e) {}
+
+    if (cached) {
+      parsearRaw(cached);
+      renderTodo();
+      const ts = localStorage.getItem('crm_ts');
+      const fecha = ts ? new Date(parseInt(ts)).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '?';
+      showToast(`📴 Sin red — datos del ${fecha}`, 5000);
+    } else {
+      document.getElementById('loading').innerHTML = `
+        <div style="color:var(--red);text-align:center">
+          Sin conexión y sin datos guardados<br>
+          <small>Conectate a internet para cargar por primera vez</small><br><br>
+          <button class="btn btn-green" onclick="cargarDatos()">Reintentar</button>
+        </div>`;
+    }
+  }
+
+  // Si volvió la red luego de estar offline, actualizar silenciosamente
+  if (!raw) {
+    window.addEventListener('online', async () => {
+      try {
+        const r = await fetch(APPS_SCRIPT_URL);
+        const json = await r.json();
+        if (!json.offline) {
+          try { localStorage.setItem('crm_raw', JSON.stringify(json)); localStorage.setItem('crm_ts', Date.now().toString()); } catch(e) {}
+          parsearRaw(json);
+          renderTodo();
+          showToast('✓ Datos sincronizados');
+        }
+      } catch(e) {}
+    }, { once: true });
   }
 }
 
@@ -505,13 +561,14 @@ function esBadge(estado) {
   if (estado.includes('Contactar')) return 'contactar';
   return 'inactivo';
 }
-function showToast(msg, color) {
+function showToast(msg, duracion) {
   const t = document.getElementById('toast');
   t.textContent = msg;
-  t.style.borderColor = color||'var(--green)';
-  t.style.color = color||'var(--green)';
+  const isOffline = msg.includes('📴');
+  t.style.borderColor = isOffline ? 'var(--yellow)' : 'var(--green)';
+  t.style.color = isOffline ? 'var(--yellow)' : 'var(--green)';
   t.style.display = 'block';
-  setTimeout(() => t.style.display = 'none', 3000);
+  setTimeout(() => t.style.display = 'none', duracion||3000);
 }
 function destroyChart(id) { if(charts[id]){charts[id].destroy();delete charts[id];} }
 function cerrarModal(id) { document.getElementById(id).classList.remove('open'); }
@@ -1588,6 +1645,14 @@ function setScreen(name,btn){
 
 // ── Init ──────────────────────────────────────────────────────────────
 cargarDatos();
+
+// ── Service Worker ────────────────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .catch(err => console.warn('SW no registrado:', err));
+  });
+}
 </script>
 </body>
 </html>
