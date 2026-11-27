@@ -1471,8 +1471,9 @@ function accionAlerta(tipo){
 }
 
 // ── Campañas ──────────────────────────────────────────────────────────
+// NOTA: en el sheet, v.campaña contiene el AÑO y v.periodo contiene el número de campaña (1-18)
 function initCampanas(){
-  const años=[...new Set(DATA.ventas.map(v=>v.año))].filter(a=>a&&!isNaN(a)).sort((a,b)=>b-a);
+  const años=[...new Set(DATA.ventas.map(v=>Number(v.campaña)))].filter(a=>a&&!isNaN(a)).sort((a,b)=>b-a);
   const selAño=document.getElementById('camp-año-sel');
   selAño.innerHTML=años.map(a=>`<option value="${a}">${a}</option>`).join('');
   poblarCampañasNum();
@@ -1481,7 +1482,7 @@ function initCampanas(){
 
 function poblarCampañasNum(){
   const año=Number(document.getElementById('camp-año-sel').value);
-  const nums=[...new Set(DATA.ventas.filter(v=>Number(v.año)===año).map(v=>Number(v.campaña)))].filter(n=>!isNaN(n)).sort((a,b)=>b-a);
+  const nums=[...new Set(DATA.ventas.filter(v=>Number(v.campaña)===año).map(v=>Number(v.periodo)))].filter(n=>!isNaN(n)).sort((a,b)=>b-a);
   const selNum=document.getElementById('camp-num-sel');
   selNum.innerHTML=nums.map(n=>`<option value="${n}">Campaña ${n}</option>`).join('');
 }
@@ -1489,7 +1490,7 @@ function poblarCampañasNum(){
 function renderCampanas(){
   const año=Number(document.getElementById('camp-año-sel').value);
   const camp=Number(document.getElementById('camp-num-sel').value);
-  const ventas=DATA.ventas.filter(v=>Number(v.año)===año&&Number(v.campaña)===camp);
+  const ventas=DATA.ventas.filter(v=>Number(v.campaña)===año&&Number(v.periodo)===camp);
 
   if(!ventas.length){
     document.getElementById('campanas-contenido').innerHTML=
@@ -1515,7 +1516,7 @@ function renderCampanas(){
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
         <div>
           <span style="font-size:18px;font-weight:700;color:var(--green)">${total}</span>
-          <span style="font-size:13px;color:var(--text3);margin-left:6px">clientas compraron en Campaña ${camp} · ${año}</span>
+          <span style="font-size:13px;color:var(--text3);margin-left:6px">clientas · Campaña ${camp} · ${año}</span>
         </div>
         <div style="display:flex;gap:8px">
           <button class="btn btn-green" onclick="copiarListaCampana()" style="font-size:12px">📋 Copiar nombres</button>
@@ -1558,7 +1559,7 @@ function copiarListaCampana(){
 }
 
 function exportarCampana(año,camp){
-  const ventas=DATA.ventas.filter(v=>Number(v.año)===Number(año)&&Number(v.campaña)===Number(camp));
+  const ventas=DATA.ventas.filter(v=>Number(v.campaña)===Number(año)&&Number(v.periodo)===Number(camp));
   const porCliente={};
   ventas.forEach(v=>{if(!porCliente[v.cliente])porCliente[v.cliente]=[];porCliente[v.cliente].push(v.producto);});
   const filas=Object.entries(porCliente).sort((a,b)=>a[0].localeCompare(b[0]));
